@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Convertidor de Imágenes a PDF</title>
+    <!-- Tailwind CSS para el diseño moderno -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- jsPDF para la generación del archivo PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .drag-active {
+            border-color: #3b82f6 !important;
+            background-color: #eff6ff !important;
+        }
+        .fade-in {
+            animation: fadeIn 0.3s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        /* Estilos para el drag and drop de la lista */
+        .sortable-item {
+            cursor: grab;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .sortable-item:active {
+            cursor: grabbing;
+        }
+        .sortable-item.dragging {
+            opacity: 0.5;
+            transform: scale(0.95);
+            z-index: 50;
+        }
+        .sortable-ghost {
+            border: 2px dashed #3b82f6;
+            background-color: #eff6ff;
+            opacity: 0.8;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4 text-slate-800">
+
+    <main class="bg-white rounded-2xl shadow-xl w-full max-w-4xl overflow-hidden fade-in">
+        <!-- Encabezado -->
+        <div class="bg-gradient-to-r from-blue-600 to-indigo-600 p-6 text-center">
+            <h1 class="text-2xl md:text-3xl font-bold text-white mb-2">Convertidor de Imágenes a PDF</h1>
+            <p class="text-blue-100 text-sm md:text-base">Sube múltiples imágenes, ordénalas arrastrándolas y conviértelas en un solo PDF de alta calidad.</p>
+        </div>
+
+        <div class="p-6 md:p-8">
+            <!-- Zona de subida de archivos -->
+            <div id="dropZone" class="border-2 border-dashed border-slate-300 rounded-xl p-8 text-center cursor-pointer transition-all duration-200 hover:bg-slate-50 flex flex-col items-center justify-center min-h-[200px]">
+                
+                <svg class="w-16 h-16 text-slate-400 mb-4 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+                </svg>
+                
+                <p class="text-lg font-semibold text-slate-700 mb-1 pointer-events-none">Haz clic para subir imágenes</p>
+                <p class="text-sm text-slate-500 mb-4 pointer-events-none">o arrastra y suelta tus archivos aquí (JPG, PNG)</p>
+                
+                <!-- Input oculto MULTIPLE -->
+                <input type="file" id="fileInput" class="hidden" accept="image/png, image/jpeg, image/jpg" multiple>
+                
+                <!-- Botón corregido con ID específico -->
+                <button id="selectFilesBtn" class="bg-blue-100 text-blue-700 hover:bg-blue-200 font-medium py-2 px-6 rounded-full transition-colors text-sm shadow-sm">
+                    Seleccionar Archivos
+                </button>
+            </div>
+
+            <!-- Sección de vista previa (oculta por defecto) -->
+            <div id="previewSection" class="hidden mt-8 fade-in">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-sm font-semibold text-slate-500 uppercase tracking-wider">Orden de las Imágenes</h3>
+                    <button id="addMoreBtn" class="text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 py-2 px-4 rounded-lg shadow-sm transition-colors flex items-center gap-1">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                        Añadir más
+                    </button>
+                </div>
+                
+                <p class="text-xs text-slate-400 mb-4 bg-slate-50 p-2 rounded border border-slate-100">
+                    💡 <strong>Tip:</strong> Arrastra y suelta las imágenes en la cuadrícula para cambiar el orden en el que aparecerán en el PDF.
+                </p>
+
+                <!-- Contenedor de la cuadrícula de imágenes -->
+                <div id="imageGrid" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                    <!-- Las miniaturas se inyectarán aquí mediante JS -->
+                </div>
+
+                <!-- Opciones de Configuración del PDF -->
+                <div class="mb-6 bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                    <!-- Orientación -->
+                    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between w-full md:w-1/2">
+                        <div class="flex items-center mb-3 sm:mb-0 space-x-2">
+                            <svg class="w-5 h-5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"></path></svg>
+                            <span class="text-sm font-semibold text-slate-700">Orientación:</span>
+                        </div>
+                        <div class="flex space-x-4 bg-white p-1.5 rounded-lg border border-slate-200 shadow-sm w-full sm:w-auto justify-center">
+                            <label class="flex items-center space-x-2 cursor-pointer px-3 py-1.5 hover:bg-slate-50 rounded transition-colors">
+                                <input type="radio" name="orientation" value="p" checked class="form-radio h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-slate-300">
+                                <span class="text-sm font-medium text-slate-700">Vertical</span>
+                            </label>
+                            <div class="w-px bg-slate-200 my-1"></div>
+                            <label class="flex items-center space-x-2 cursor-pointer px-3 py-1.5 hover:bg-slate-50 rounded transition-colors">
+                                <input type="radio" name="orientation" value="l" class="form-radio h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-slate-300">
+                                <span class="text-sm font-medium text-slate-700">Horizontal</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Divisor oculto en móviles -->
+                    <div class="hidden md:block w-px h-10 bg-slate-200"></div>
+
+                    <!-- Calidad de Compresión -->
+                    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between w-full md:w-1/2">
+                        <div class="flex items-center mb-3 sm:mb-0 space-x-2">
+                            <svg class="w-5 h-5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                            <span class="text-sm font-semibold text-slate-700">Calidad:</span>
+                        </div>
+                        <select id="qualitySelect" class="bg-white px-3 py-2 rounded-lg border border-slate-200 shadow-sm text-sm font-medium text-slate-700 focus:ring-indigo-500 focus:border-indigo-500 cursor-pointer w-full sm:w-auto outline-none transition-colors hover:bg-slate-50">
+                            <option value="high">Alta (Máxima nitidez)</option>
+                            <option value="medium" selected>Media (Buen balance)</option>
+                            <option value="low">Baja (Menor peso)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Botones de Acción -->
+                <div class="mt-8 flex flex-col md:flex-row justify-center items-center space-y-4 md:space-y-0 md:space-x-4 border-t border-slate-100 pt-6">
+                    <button id="convertBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-8 rounded-full shadow-lg transform transition-all hover:-translate-y-1 hover:shadow-xl flex items-center space-x-2 w-full md:w-auto justify-center">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                        </svg>
+                        <span>Descargar PDF</span>
+                    </button>
+                    
+                    <button id="resetBtn" class="text-slate-500 hover:text-red-500 bg-slate-100 hover:bg-red-50 transition-colors font-medium py-3 px-6 rounded-full w-full md:w-auto">
+                        Limpiar todo
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Notificación de Éxito -->
+            <div id="toast" class="hidden fixed bottom-4 right-4 bg-emerald-500 text-white px-6 py-3 rounded-lg shadow-lg flex items-center space-x-2 fade-in z-50">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                <span>¡PDF descargado con éxito!</span>
+            </div>
+            
+            <!-- Notificación de Error -->
+             <div id="errorToast" class="hidden fixed bottom-4 right-4 bg-red-500 text-white px-6 py-3 rounded-lg shadow-lg flex items-center space-x-2 fade-in z-50">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                <span id="errorMessage">Error al procesar.</span>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // Referencias del DOM
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const selectFilesBtn = document.getElementById('selectFilesBtn');
+        const previewSection = document.getElementById('previewSection');
+        const imageGrid = document.getElementById('imageGrid');
+        const convertBtn = document.getElementById('convertBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const addMoreBtn = document.getElementById('addMoreBtn');
+        const toast = document.getElementById('toast');
+        const errorToast = document.getElementById('errorToast');
+        const errorMessage = document.getElementById('errorMessage');
+
+        // Estado de la aplicación
+        let imagesArray = []; // Almacena { id, file, dataURL, type, name }
+        let dragStartIndex;
+
+        // --- EVENTOS DE SUBIDA DE ARCHIVOS ---
+
+        // Solución al problema del botón: Detener la propagación para evitar doble trigger
+        selectFilesBtn.addEventListener('click', (e) => {
+            e.stopPropagation(); 
+            fileInput.click();
+        });
+
+        // Click en la zona general (fuera del botón) también abre el selector
+        dropZone.addEventListener('click', () => {
+            fileInput.click();
+        });
+
+        addMoreBtn.addEventListener('click', () => fileInput.click());
+
+        // Manejo de Drag & Drop para subir archivos
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('drag-active');
+        });
+
+        dropZone.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drag-active');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drag-active');
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                processFiles(e.dataTransfer.files);
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length > 0) {
+                processFiles(e.target.files);
+            }
+        });
+
+        // --- PROCESAMIENTO DE IMÁGENES ---
+
+        function processFiles(files) {
+            const validFiles = Array.from(files).filter(file => file.type.match('image.*'));
+            
+            if (validFiles.length === 0) {
+                showError("Por favor, selecciona archivos de imagen válidos (JPG, PNG).");
+                return;
+            }
+
+            let loadedCount = 0;
+
+            validFiles.forEach(file => {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    imagesArray.push({
+                        id: Date.now() + Math.random(), // ID único
+                        file: file,
+                        dataURL: event.target.result,
+                        type: file.type,
+                        name: file.name
+                    });
+                    loadedCount++;
+                    // Renderizar cuando todas las imágenes de este lote terminen
+                    if (loadedCount === validFiles.length) {
+                        updateUI();
+                        // Resetear input para permitir seleccionar el mismo archivo de nuevo si se desea
+                        fileInput.value = ''; 
+                    }
+                };
+                reader.onerror = () => showError("Error al leer la imagen " + file.name);
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // --- RENDERIZADO Y ORDENAMIENTO (DRAG & DROP) ---
+
+        function updateUI() {
+            if (imagesArray.length > 0) {
+                dropZone.classList.add('hidden');
+                previewSection.classList.remove('hidden');
+                renderGrid();
+            } else {
+                dropZone.classList.remove('hidden');
+                previewSection.classList.add('hidden');
+            }
+        }
+
+        function renderGrid() {
+            imageGrid.innerHTML = '';
+            
+            imagesArray.forEach((imgObj, index) => {
+                const item = document.createElement('div');
+                item.className = 'sortable-item bg-white border-2 border-slate-200 rounded-xl p-2 shadow-sm relative group flex flex-col transition-all hover:border-blue-400';
+                item.setAttribute('draggable', 'true');
+                item.setAttribute('data-index', index);
+                
+                // Botón eliminar (X)
+                const deleteBtn = document.createElement('button');
+                deleteBtn.innerHTML = '×';
+                deleteBtn.className = 'absolute -top-3 -right-3 bg-red-500 text-white rounded-full w-7 h-7 flex items-center justify-center text-lg font-bold opacity-0 group-hover:opacity-100 transition-opacity z-10 hover:bg-red-600 shadow-md transform hover:scale-110';
+                deleteBtn.title = "Quitar imagen";
+                deleteBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    imagesArray.splice(index, 1);
+                    updateUI();
+                };
+
+                // Número de orden (Badge)
+                const badge = document.createElement('span');
+                badge.className = 'absolute top-2 left-2 bg-blue-600 text-white text-xs font-bold w-6 h-6 flex items-center justify-center rounded-full shadow z-10';
+                badge.textContent = index + 1;
+
+                // Imagen miniatura
+                const imgContainer = document.createElement('div');
+                imgContainer.className = 'h-32 w-full flex items-center justify-center bg-slate-100 overflow-hidden rounded-lg mb-2 pointer-events-none';
+                const img = document.createElement('img');
+                img.src = imgObj.dataURL;
+                img.className = 'max-h-full max-w-full object-contain';
+                
+                // Nombre archivo
+                const nameDiv = document.createElement('div');
+                nameDiv.className = 'text-xs text-slate-500 truncate text-center mt-auto px-1 pointer-events-none';
+                nameDiv.textContent = imgObj.name;
+
+                imgContainer.appendChild(img);
+                item.appendChild(deleteBtn);
+                item.appendChild(badge);
+                item.appendChild(imgContainer);
+                item.appendChild(nameDiv);
+
+                // Eventos de arrastrar y soltar para reordenar
+                item.addEventListener('dragstart', dragStart);
+                item.addEventListener('dragover', dragOver);
+                item.addEventListener('drop', dragDrop);
+                item.addEventListener('dragenter', dragEnter);
+                item.addEventListener('dragleave', dragLeave);
+
+                imageGrid.appendChild(item);
+            });
+        }
+
+        // Lógica de Reordenamiento
+        function dragStart(e) {
+            dragStartIndex = +this.getAttribute('data-index');
+            // Timeout necesario para que el navegador no oculte el elemento visualmente durante el arrastre
+            setTimeout(() => this.classList.add('dragging'), 0);
+        }
+
+        function dragEnter(e) {
+            e.preventDefault();
+            this.classList.add('sortable-ghost');
+        }
+
+        function dragLeave(e) {
+            this.classList.remove('sortable-ghost');
+        }
+
+        function dragOver(e) {
+            e.preventDefault(); // Indispensable para permitir el "drop"
+        }
+
+        function dragDrop(e) {
+            this.classList.remove('sortable-ghost');
+            const dragEndIndex = +this.getAttribute('data-index');
+            
+            // Si lo soltamos en el mismo lugar, no hacemos nada
+            if (dragStartIndex !== dragEndIndex) {
+                swapItems(dragStartIndex, dragEndIndex);
+            }
+            
+            document.querySelectorAll('.sortable-item').forEach(el => el.classList.remove('dragging'));
+        }
+
+        function swapItems(fromIndex, toIndex) {
+            // Mover el elemento en el array
+            const itemToMove = imagesArray.splice(fromIndex, 1)[0];
+            imagesArray.splice(toIndex, 0, itemToMove);
+            renderGrid(); // Volver a pintar con el nuevo orden
+        }
+
+        // --- CONVERSIÓN A PDF DE ALTA CALIDAD Y BAJO PESO ---
+
+        // Función para comprimir y obtener dimensiones reales usando Canvas
+        const compressImage = (src, qualityOption) => new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    // Configurar calidad y tamaño máximo según la opción elegida
+                    let MAX_WIDTH = 2500;
+                    let MAX_HEIGHT = 2500;
+                    let quality = 0.8;
+
+                    if (qualityOption === 'high') {
+                        MAX_WIDTH = 4000; // Limite enorme para retener resolución (A4 a +300dpi)
+                        MAX_HEIGHT = 4000;
+                        quality = 0.95; // Compresión casi nula
+                    } else if (qualityOption === 'low') {
+                        MAX_WIDTH = 1200; // Ideal para web/email
+                        MAX_HEIGHT = 1200;
+                        quality = 0.6;
+                    }
+
+                    let width = img.width || 1;
+                    let height = img.height || 1;
+
+                    // Redimensionar proporcionalmente si excede los límites
+                    if (width > height) {
+                        if (width > MAX_WIDTH) {
+                            height = Math.round((height * MAX_WIDTH) / width);
+                            width = MAX_WIDTH;
+                        }
+                    } else {
+                        if (height > MAX_HEIGHT) {
+                            width = Math.round((width * MAX_HEIGHT) / height);
+                            height = MAX_HEIGHT;
+                        }
+                    }
+
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    
+                    // Fondo blanco por si era un PNG transparente
+                    ctx.fillStyle = "#FFFFFF";
+                    ctx.fillRect(0, 0, width, height);
+                    // Dibujar la imagen redimensionada
+                    ctx.drawImage(img, 0, 0, width, height);
+                    
+                    // Exportar como JPEG optimizado con la calidad seleccionada
+                    resolve({
+                        dataURL: canvas.toDataURL('image/jpeg', quality),
+                        width: width,
+                        height: height
+                    });
+                } catch (e) {
+                    reject(new Error("El navegador bloqueó la compresión (" + e.message + ")"));
+                }
+            };
+            img.onerror = () => reject(new Error("Una de las imágenes está corrupta o no se puede leer."));
+            img.src = src;
+        });
+
+        convertBtn.addEventListener('click', async () => {
+            if (imagesArray.length === 0) {
+                showError("No hay imágenes para convertir.");
+                return;
+            }
+
+            try {
+                // Estado de carga del botón
+                const originalText = convertBtn.innerHTML;
+                convertBtn.innerHTML = '<svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-white inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> Procesando PDF...';
+                convertBtn.disabled = true;
+
+                // Verificación de seguridad: Comprobar que la librería jsPDF exista
+                if (!window.jspdf) {
+                    throw new Error("La librería jsPDF no cargó. Desactiva tu bloqueador de anuncios o revisa tu conexión.");
+                }
+
+                // Obtener orientación y calidad seleccionadas de forma segura
+                const orientationEl = document.querySelector('input[name="orientation"]:checked');
+                const orientation = orientationEl ? orientationEl.value : 'p';
+                
+                const qualityEl = document.getElementById('qualitySelect');
+                const qualityOption = qualityEl ? qualityEl.value : 'medium';
+
+                // Inicializar jsPDF (Formato A4, orientación dinámica)
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF(orientation, 'mm', 'a4');
+                const pageWidth = doc.internal.pageSize.getWidth();
+                const pageHeight = doc.internal.pageSize.getHeight();
+
+                // Procesar secuencialmente para asegurar el orden exacto
+                for (let i = 0; i < imagesArray.length; i++) {
+                    const imgObj = imagesArray[i];
+                    
+                    // Añadir página nueva a partir de la segunda imagen
+                    if (i > 0) doc.addPage();
+
+                    // Comprimir y redimensionar imagen ANTES de añadirla
+                    const compressedImg = await compressImage(imgObj.dataURL, qualityOption);
+                    
+                    const imgRatio = compressedImg.width / compressedImg.height;
+                    const pageRatio = pageWidth / pageHeight;
+                    
+                    let printWidth, printHeight;
+                    
+                    // Lógica para encajar la imagen perfecta en el A4 (Manteniendo proporción)
+                    if (imgRatio > pageRatio) {
+                        // Limita por ancho (Imagen horizontal)
+                        printWidth = pageWidth - 20; // 10mm de margen por cada lado
+                        printHeight = printWidth / imgRatio;
+                    } else {
+                        // Limita por alto (Imagen vertical)
+                        printHeight = pageHeight - 20; // 10mm de margen arriba y abajo
+                        printWidth = printHeight * imgRatio;
+                    }
+                    
+                    // Centrar matemáticamente
+                    const x = (pageWidth - printWidth) / 2;
+                    const y = (pageHeight - printHeight) / 2;
+
+                    // Insertar en el documento (Quitamos 'FAST' y usamos 'MEDIUM' para no arruinar la calidad)
+                    doc.addImage(compressedImg.dataURL, 'JPEG', x, y, printWidth, printHeight, '', 'MEDIUM');
+                }
+
+                // Nombrar el PDF basado en la primera imagen de forma segura
+                let pdfName = 'Mis_Imagenes_Convertidas.pdf';
+                if (imagesArray.length === 1) {
+                    const nameParts = imagesArray[0].name.split('.');
+                    if(nameParts.length > 1) nameParts.pop(); // Quitar la extensión antigua de forma segura
+                    pdfName = (nameParts.join('.') || 'Imagen') + '.pdf';
+                }
+                
+                doc.save(pdfName);
+
+                // Restaurar estado
+                convertBtn.innerHTML = originalText;
+                convertBtn.disabled = false;
+                showSuccess();
+
+            } catch (error) {
+                console.error("Error técnico completo:", error);
+                convertBtn.innerHTML = 'Descargar PDF'; 
+                convertBtn.disabled = false;
+                // Ahora la notificación roja te mostrará el motivo exacto del error
+                showError("Error: " + (error.message || "Fallo desconocido al procesar."));
+            }
+        });
+
+        // --- LIMPIAR TODO ---
+        resetBtn.addEventListener('click', () => {
+            imagesArray = [];
+            fileInput.value = '';
+            updateUI();
+        });
+
+        // --- NOTIFICACIONES (TOASTS) ---
+        let successTimeout, errorTimeout;
+        
+        function showSuccess() {
+            clearTimeout(successTimeout);
+            toast.classList.remove('hidden');
+            successTimeout = setTimeout(() => toast.classList.add('hidden'), 4000);
+        }
+
+        function showError(msg) {
+            clearTimeout(errorTimeout);
+            errorMessage.textContent = msg;
+            errorToast.classList.remove('hidden');
+            errorTimeout = setTimeout(() => errorToast.classList.add('hidden'), 4000);
+        }
+    </script>
+</body>
+</html>
